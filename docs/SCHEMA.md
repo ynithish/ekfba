@@ -72,3 +72,7 @@ Encrypted: `{ format: "ekfba-encrypted", v: 1, kdf: {PBKDF2, SHA-256, iterations
 - `family/{id}` gains `vaccinations: [{ name, dose, givenOn, nextDue, url, notes }]`.
 - `planned/{id}` gains `kind` (Other | School fees | Tax | Medical | Vaccination | Rent / maintenance) and `memberId` (family member or null).
 - Upcoming payments (month view) is built from: planned payments, family vaccinations (nextDue), subscriptions, loan EMIs (skipped once paid that month), insurance renewals (premium), AMC renewals, PUC expiries and credit card bills.
+
+## Claude page: trips (4 Dec 2026)
+- Collection `trips/{id}`: `{ id, name, startDate, endDate|null, budgetPaise|null, status: active|merged, mergedAt|null, createdAt, updatedAt }`. At most one active trip.
+- Purchases gain optional `tripId`. While the trip is active its purchases are left out of regular Spends (card bills, subscriptions and upcoming payments still count them). Merging puts the trip name in front of each purchase's notes ("Goa trip · notes") and sets the trip to merged; `tripId` is kept.

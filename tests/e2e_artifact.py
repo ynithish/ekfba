@@ -10,6 +10,10 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = (ROOT / 'artifact/dist/ekfba.html').read_text()
 PACK = json.loads((ROOT / 'spec/examples/example-pack.json').read_text())
+# Keep the example's live offer live whatever today's date is.
+import datetime as __d
+for __o in PACK['offers']:
+    if __o['id'] == 'croma-diwali': __o['validTo'] = (__d.date.today() + __d.timedelta(days=60)).isoformat()
 SHOTS = Path(os.environ.get('SHOTS', '/tmp/ekfba-shots')); SHOTS.mkdir(parents=True, exist_ok=True)
 
 MOCK = """
@@ -101,7 +105,7 @@ def main():
 
         # Update rules -> diff -> version 2
         page.click('[data-action=import]')
-        p2 = json.loads(json.dumps(PACK)); p2['offers'][0]['validTo'] = '2026-11-30'; p2['offers'].pop()
+        p2 = json.loads(json.dumps(PACK)); p2['offers'][0]['validTo'] = (__d.date.today() + __d.timedelta(days=90)).isoformat(); p2['offers'].pop()
         page.fill('#pack-text', json.dumps(p2)); page.click('[data-action=check-pack]')
         page.wait_for_selector('[data-action=approve]')
         diff = page.inner_text('.diff')
@@ -642,6 +646,29 @@ def main():
         page.click('button.stat[data-f=fresh]')
         check('freshness tile shows the freshness list', page.locator('.row .pill').first.inner_text() in ('Fresh', 'Offers out of date', 'Out of date', 'No rules') and 'Offers are marked out of date' in page.inner_text('main'))
         page.click('.filters [data-action=wallet-filter]')
+
+        # Trip: kept out of regular Spends until merged
+        page.click('[data-tab=spends]'); page.click('[data-action=spend-period][data-p=month]')
+        before = page.inner_text('.total-n')
+        page.click('[data-action=trip-new]'); page.fill('#t-name', 'Goa trip'); page.fill('#t-budget', '20000')
+        page.click('#trip-form [type=submit]'); page.wait_for_selector('#trip-form', state='detached')
+        check('starting a trip opens the trip view', 'Goa trip' in page.inner_text('main') and page.locator('[data-action=trip-merge]').count() == 1)
+        page.click('[data-action=log-new]'); page.wait_for_selector('#log-form')
+        check('trip expense ticked in trip view', page.is_checked('#log-form [name=tripOn]'))
+        page.fill('#l-merchant', 'Beach shack'); page.fill('#l-amount', '1500'); page.select_option('#l-card', label='UPI')
+        page.click('#log-form [type=submit]'); page.wait_for_selector('#log-form', state='detached')
+        check('trip view totals the trip purchase', page.inner_text('.total-n') == '₹1,500' and '₹18,500 left' in page.inner_text('main'))
+        page.click('[data-action=trip-view][data-on="0"]')
+        check('regular Spends leaves out the trip purchase', page.inner_text('.total-n') == before and page.locator('.purchase:has-text("Beach Shack")').count() == 0)
+        page.click('[data-action=log-new]'); page.wait_for_selector('#log-form')
+        check('trip expense not ticked in regular view', not page.is_checked('#log-form [name=tripOn]'))
+        page.click('#log-form [data-action=log-cancel]')
+        page.click('[data-action=trip-view][data-on="1"]'); page.click('[data-action=trip-merge]'); page.click('[data-action=trip-merge-yes]')
+        page.wait_for_selector('[data-action=trip-new]')
+        row = page.inner_text('.purchase:has-text("Beach Shack")')
+        notes = page.evaluate("() => Object.values(window.__store.purchaseMonths || {}).flatMap(m => m.purchases).filter(p => /beach shack/i.test(p.merchant)).map(p => p.notes)")
+        check('merged trip purchase back in Spends with trip name in notes', 'Beach Shack' in row and notes == ['Goa trip'] and page.inner_text('.total-n') != before)
+        check('trip saved as merged', any(d.get('status') == 'merged' for d in page.evaluate("Object.values(window.__store.trips || {})")))
 
         # Archive
         page.click('[data-tab=wallet]')

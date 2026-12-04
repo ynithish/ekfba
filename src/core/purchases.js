@@ -50,6 +50,7 @@ export function validatePurchase(d, existing = null, now = Date.now()) {
     vehicleId: typeof d.vehicleId === 'string' && d.vehicleId ? d.vehicleId : null,
     applianceId: typeof d.applianceId === 'string' && d.applianceId ? d.applianceId : null,
     loanId: typeof d.loanId === 'string' && d.loanId ? d.loanId : null,
+    tripId: typeof d.tripId === 'string' && d.tripId ? d.tripId : null,
     subscription: normaliseSub(d.subscription),
   };
   if (!isDate(p.date)) errors.date = 'Pick the purchase date.';

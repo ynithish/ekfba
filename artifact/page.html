@@ -323,6 +323,9 @@ details.opening summary { cursor: pointer; color: var(--accent); font-size: 14px
 .suggest-item { text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 0 14px; min-height: 44px; font: inherit; font-size: 15px; color: var(--ink); cursor: pointer; }
 .suggest-item:first-child { border-top: 0; }
 .suggest-item:hover, .suggest-item:focus-visible { background: var(--accent-soft); }
+.trip-bar { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.trip-bar .link-btn { text-decoration: none; font-weight: 600; }
+.trip-check { padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); }
 .month-step { display: inline-flex; gap: 4px; align-items: center; }
 .chips[aria-label=Period] { gap: 6px; }
 .chips[aria-label=Period] .chip { padding: 0 11px; white-space: nowrap; }
@@ -355,7 +358,8 @@ const { html, raw, escapeHtml, validateCard, cardLabel, NETWORKS, parseRupeesToP
   SUBSCRIPTION_PERIODS, PERIOD_LABEL: SUB_LABEL, nextDueDate, subscriptionsFrom, subscriptionLabel, subscriptionMonthSummary, activeSubscriptions, isCancelled,
   validateLoan, emiFor, loanStatus, looksLoanRelated, LOAN_TYPES, LOAN_TYPE_LABEL,
   validateMember, renameInPolicies, RELATIONS, ID_DOC_TYPES, maskId, nextVaccination,
-  validatePlanned, markPlannedPaid, datesInMonth, forecastTotals, addMonths, monthBounds, PLANNED_KINDS } = __core;
+  validatePlanned, markPlannedPaid, datesInMonth, forecastTotals, addMonths, monthBounds, PLANNED_KINDS,
+  validateTrip, mergeTripMonths, inOpenTrip } = __core;
 
 const APP_VERSION = '0.3.0';
 const BANKS = ['American Express', 'AU Small Finance Bank', 'Axis Bank', 'Bank of Baroda', 'Canara Bank', 'Federal Bank', 'HDFC Bank',
@@ -378,10 +382,10 @@ const KIND_LABEL = { credit: 'Credit card', debit: 'Debit card', other: 'Bank tr
 const PILL = { ok: 'st-ok', soon: 'st-soon', urgent: 'st-urgent', none: 'st-quiet' };
 
 const state = {
-  tab: 'spends', askText: '', askResult: null, cards: [], packs: [], months: [], vehicles: [], policies: [], appliances: [], billPayments: [], loans: [], family: [], planned: [], ready: { cards: false, rulePacks: false, months: false, vehicles: false, policies: false, appliances: false, billPayments: false, loans: false, family: false, planned: false }, db: null, canWrite: true,
+  tab: 'spends', askText: '', askResult: null, cards: [], packs: [], months: [], vehicles: [], policies: [], appliances: [], billPayments: [], loans: [], family: [], planned: [], trips: [], ready: { trips: false, cards: false, rulePacks: false, months: false, vehicles: false, policies: false, appliances: false, billPayments: false, loans: false, family: false, planned: false }, db: null, canWrite: true,
   open: null, editing: null, formErrors: {}, formDraft: null, importing: null, review: null, confirm: null,
   showArchived: false, busy: false, loadErr: '',
-  spendPeriod: 'month', spendCard: null, spendCategory: null, spendDay: null, spendOffset: 0, spendQuery: '', walletFilter: null, spendVehicle: null, vehicleDraft: null, vehicleErrors: {}, policyDraft: null, policyErrors: {}, policyOpen: null, policyConfirmDel: null, spendAppliance: null, applianceDraft: null, applianceErrors: {}, othersOpen: {}, payDraft: null, payErrors: {}, payConfirmDel: null, loanDraft: null, loanErrors: {}, spendLoan: null, spendEmi: false, memberDraft: null, memberErrors: {}, memberConfirmDel: null, othersOrder: null, reordering: false, plannedDraft: null, plannedErrors: {}, plannedConfirm: null, forecastOffset: 0, subCancelled: {}, subConfirm: null, showCancelledSubs: false, purchaseLimit: 10, logDraft: null, logErrors: {}, logDup: null,
+  spendPeriod: 'month', spendCard: null, spendCategory: null, spendDay: null, spendOffset: 0, spendQuery: '', tripView: false, tripDraft: null, tripErrors: {}, tripConfirmMerge: false, walletFilter: null, spendVehicle: null, vehicleDraft: null, vehicleErrors: {}, policyDraft: null, policyErrors: {}, policyOpen: null, policyConfirmDel: null, spendAppliance: null, applianceDraft: null, applianceErrors: {}, othersOpen: {}, payDraft: null, payErrors: {}, payConfirmDel: null, loanDraft: null, loanErrors: {}, spendLoan: null, spendEmi: false, memberDraft: null, memberErrors: {}, memberConfirmDel: null, othersOrder: null, reordering: false, plannedDraft: null, plannedErrors: {}, plannedConfirm: null, forecastOffset: 0, subCancelled: {}, subConfirm: null, showCancelledSubs: false, purchaseLimit: 10, logDraft: null, logErrors: {}, logDup: null,
 };
 
 const $app = document.getElementById('app');
@@ -918,6 +922,7 @@ function logForm() {
     </div>
     <div class="field"><label for="l-category">Category</label><select id="l-category" name="category">${cats.map((c) => html`<option value="${c}" ${c === d.category ? 'selected' : ''}>${CAT_LABEL[c]}</option>`)}</select>${err('category')}</div>
     <div class="field"><label for="l-notes">Notes (optional)</label><input id="l-notes" name="notes" value="${d.notes || ''}" autocomplete="off"></div>
+    ${openTrip() ? html`<label class="check trip-check"><input type="checkbox" name="tripOn" ${d.tripId === openTrip().id ? 'checked' : ''}><span>✈ Trip expense: <b>${openTrip().name}</b> (kept separate until the trip ends)</span></label>` : ''}
     ${vehicleBox(d)}
     ${applianceBox(d)}
     ${loanBox(d)}
@@ -1149,6 +1154,7 @@ function readLogForm() {
     loanId: f.loanRelated === 'on' && !document.getElementById('loan-box')?.hidden ? (f.loanId || '') : null,
     applianceRelated: f.applianceRelated === 'on' && !document.getElementById('app-box')?.hidden,
     applianceId: f.applianceRelated === 'on' && !document.getElementById('app-box')?.hidden ? (f.applianceId || '') : null,
+    tripId: (() => { const ot = openTrip(); const prev = state.logDraft?.tripId || null; if (!ot) return prev; if (f.tripOn === 'on') return ot.id; return prev && prev !== ot.id ? prev : null; })(),
     subscription: f.isSubscription === 'on' ? { every: f.every || 'monthly', ...(f.every === 'custom' ? { count: String(f.everyCount || '').trim(), unit: f.everyUnit } : {}), ...(f.variable === 'on' ? { variable: true } : {}) } : null };
 }
 
@@ -1268,7 +1274,107 @@ function spendRange(kind, offset, t) {
   return { range: periodContaining('calendar_year', `${y}-01-01`), label: offset ? String(y) : 'Year' };
 }
 
+const openTrip = () => state.trips.find((x) => x.status === 'active') || null;
+
+/** The open trip's bar on Spends: switch between regular spends and the trip; or start a trip. */
+function tripBar() {
+  const ot = openTrip();
+  if (state.tripDraft) return tripForm();
+  if (!ot) return state.canWrite ? html`<div class="trip-bar"><button class="link-btn" data-action="trip-new">✈ Start a trip</button><span class="meta">track a trip's spends separately</span></div>` : '';
+  const tot = allPurchases().filter((p) => p.tripId === ot.id && p.status !== 'cancelled').reduce((a, p) => a + netSpend(p), 0);
+  return html`<div class="chips trip-switch" role="group" aria-label="Regular or trip">
+    <button class="chip" data-action="trip-view" data-on="0" aria-pressed="${!state.tripView}">Regular</button>
+    <button class="chip" data-action="trip-view" data-on="1" aria-pressed="${state.tripView}">✈ ${ot.name} · ${formatPaise(tot)}</button></div>`;
+}
+
+function tripForm() {
+  const d = state.tripDraft, e = state.tripErrors;
+  const err = (f) => (e[f] ? html`<span class="ferr" role="alert">${e[f]}</span>` : '');
+  return html`<form class="panel" id="trip-form" novalidate>
+    <h2>${d.id ? 'Edit trip' : 'Start a trip'}</h2>
+    ${e._form ? html`<div class="box bad">${e._form}</div>` : ''}
+    <div class="field"><label for="t-name">Trip name</label><input id="t-name" name="name" value="${d.name || ''}" placeholder="Goa Dec 2026" autocomplete="off">${err('name')}</div>
+    <div class="two">
+      <div class="field"><label for="t-start">From</label><input id="t-start" name="startDate" type="date" value="${d.startDate || today()}">${err('startDate')}</div>
+      <div class="field"><label for="t-end">To (optional)</label><input id="t-end" name="endDate" type="date" value="${d.endDate || ''}">${err('endDate')}</div>
+    </div>
+    <div class="field"><label for="t-budget">Budget (₹, optional)</label><input id="t-budget" name="budget" inputmode="decimal" value="${d.budgetPaise == null ? '' : String(d.budgetPaise / 100)}" autocomplete="off">${err('budgetPaise')}</div>
+    <p class="hint">While the trip is on, tick “Trip expense” when you add a purchase (it's ticked for you in the trip view). Trip spends stay out of your regular Spends; card bills still include them. When you end the trip, they're merged into Spends with the trip name in their notes.</p>
+    <div class="actions"><button class="btn" type="submit" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Saving…' : d.id ? 'Save' : 'Start trip'}</button><button class="btn ghost" type="button" data-action="trip-cancel">Cancel</button></div>
+  </form>`;
+}
+
+async function saveTrip() {
+  if (state.busy || !state.db) return;
+  const f = Object.fromEntries(new FormData(document.getElementById('trip-form')));
+  const budget = String(f.budget || '').trim() === '' ? null : (parseRupeesToPaise(f.budget) ?? -1);
+  const draft = { ...state.tripDraft, name: f.name, startDate: f.startDate, endDate: f.endDate, budgetPaise: budget };
+  const existing = draft.id ? state.trips.find((x) => x.id === draft.id) : null;
+  const r = validateTrip({ ...draft, id: draft.id || uuid() }, existing);
+  if (!r.ok) { state.tripDraft = draft; state.tripErrors = r.errors; return render(); }
+  if (!existing && openTrip()) { state.tripDraft = draft; state.tripErrors = { _form: `End “${openTrip().name}” before starting another trip.` }; return render(); }
+  state.busy = true; render();
+  try {
+    await state.db.collection('trips').doc(r.trip.id).set(r.trip);
+    if (!existing) state.trips = [...state.trips.filter((x) => x.id !== r.trip.id), r.trip];
+    state.tripDraft = null; state.tripErrors = {}; state.tripView = true;
+    toast(existing ? 'Trip updated' : `Trip “${r.trip.name}” started`);
+  } catch (e) { state.tripErrors = { _form: friendly(e) }; }
+  state.busy = false; render();
+}
+
+async function mergeTrip() {
+  const ot = openTrip();
+  if (!ot || state.busy || !state.db) return;
+  state.busy = true; render();
+  try {
+    const now = Date.now();
+    for (const m of mergeTripMonths(state.months, ot, now)) await state.db.collection('purchaseMonths').doc(m.id).set(m);
+    await state.db.collection('trips').doc(ot.id).set({ ...ot, status: 'merged', mergedAt: now, endDate: ot.endDate || today(), updatedAt: now });
+    state.tripView = false; state.tripConfirmMerge = false;
+    toast(`“${ot.name}” merged into Spends`);
+  } catch (e) { toast('Could not merge the trip. Try again.'); }
+  state.busy = false; render();
+}
+
+/** The open trip: total, budget, by category and card, and its purchases. */
+function tripView() {
+  const t = today();
+  const ot = openTrip();
+  const ps = allPurchases().filter((p) => p.tripId === ot.id);
+  const live = ps.filter((p) => p.status !== 'cancelled' && p.status !== 'pending');
+  const total = live.reduce((a, p) => a + netSpend(p), 0);
+  const by = (key) => { const o = {}; for (const p of live) o[p[key]] = (o[p[key]] || 0) + netSpend(p); return Object.entries(o).sort((a, b) => b[1] - a[1]); };
+  const cats = by('category'), cards = by('cardId');
+  const maxC = Math.max(1, ...cats.map((x) => x[1])), maxK = Math.max(1, ...cards.map((x) => x[1]));
+  const lastDay = ot.endDate && ot.endDate < t ? ot.endDate : t;
+  const days = Math.max(1, (ot.startDate <= lastDay ? daysBetween(ot.startDate, lastDay) : 0) + 1);
+  const dayTotals = {}; for (const p of live) dayTotals[p.date] = (dayTotals[p.date] || 0) + netSpend(p);
+  return html`
+    <section class="total">
+      <div class="meta">${ot.name} · ${fmtShort(ot.startDate)}${ot.endDate ? ' – ' + fmtShort(ot.endDate) : ' onwards'}</div>
+      <div class="total-n num">${formatPaise(total)}</div>
+      <div class="meta">${live.length} purchase${live.length === 1 ? '' : 's'} · about ${formatPaise(Math.round(total / days / 100) * 100)} a day${ot.budgetPaise ? ` · ${total <= ot.budgetPaise ? formatPaise(ot.budgetPaise - total) + ' left of ' : formatPaise(total - ot.budgetPaise) + ' over the '}${formatPaise(ot.budgetPaise)} budget` : ''}</div>
+      ${ot.budgetPaise ? html`<div class="bar"><span style="width:${Math.min(100, Math.round((total * 100) / ot.budgetPaise))}%;${total > ot.budgetPaise ? 'background:var(--urgent)' : ''}"></span></div>` : ''}
+    </section>
+    ${cats.length ? html`<h2>By category</h2><section class="list">${cats.map(([k, v]) => html`<div class="row spend-row"><div class="spend-top"><span>${CAT_LABEL[k] || k}</span><span class="num">${formatPaise(v)}</span></div><div class="bar thin"><span style="width:${Math.round((v * 100) / maxC)}%"></span></div></div>`)}</section>
+      <h2>By card</h2><section class="list">${cards.map(([k, v]) => { const c = cardById(k); return html`<div class="row spend-row"><div class="spend-top"><span>${c ? cardLabel(c) : 'Unknown card'}</span><span class="num">${formatPaise(v)}</span></div><div class="bar thin"><span style="width:${Math.round((v * 100) / maxK)}%"></span></div></div>`; })}</section>` : ''}
+    <h2 id="purchases-h">Trip purchases</h2>
+    ${!ps.length ? html`<div class="empty"><p>No trip purchases yet. Tap Add purchase; “Trip expense” is ticked for you while you're in this view.</p></div>`
+      : html`<section class="list">${ps.map((p, i) => { const c = cardById(p.cardId); return html`
+        ${i === 0 || ps[i - 1].date !== p.date ? html`<div class="day-h"><span>${fmtDay(p.date, t)}</span><span class="num">${formatPaise(dayTotals[p.date] || 0)}</span></div>` : ''}
+        <button class="row purchase" data-action="log-edit" data-id="${p.id}">
+          <div><div class="ins">${formatShopName(p.merchant)}</div><div class="meta">${CAT_LABEL[p.category] || p.category} · ${c ? cardLabel(c) : 'Unknown card'}${p.notes ? ' · ' + p.notes : ''}</div></div>
+          <div class="right"><span class="num ${p.status === 'cancelled' ? 'strike' : ''}">${formatPaise(p.amountPaise)}</span></div>
+        </button>`; })}</section>`}
+    ${state.canWrite ? (state.tripConfirmMerge
+      ? html`<div class="box warn">End “${ot.name}” and merge its ${ps.length} purchase${ps.length === 1 ? '' : 's'} into Spends? Each gets “${ot.name}” in its notes.
+          <div class="actions" style="margin-top:8px"><button class="btn small" data-action="trip-merge-yes" ${state.busy ? 'disabled' : ''}>End trip and merge</button><button class="btn ghost small" data-action="trip-merge-no">Not yet</button></div></div>`
+      : html`<div class="actions"><button class="btn" data-action="trip-merge">End trip and merge</button><button class="btn ghost small" data-action="trip-edit">Edit trip</button></div>`) : ''}`;
+}
+
 function spendsView() {
+  if (state.tripView && openTrip()) return html`${state.logDraft ? logForm() : ''}${tripBar()}${tripView()}`;
   const t = today();
   // ‹ › step the selected month, quarter or year back (spendOffset periods ago; 0 = the current one).
   const curYm = t.slice(0, 7);
@@ -1277,7 +1383,8 @@ function spendsView() {
   const range = per.range;
   const ym = range.start.slice(0, 7);
   const canBack = range.start.slice(0, 7) > firstYm;
-  const ps = allPurchases();
+  // Purchases of an open trip are kept out of regular Spends until the trip is merged.
+  const ps = allPurchases().filter((p) => !inOpenTrip(p, state.trips));
   // EMI and loan repayments are tracked separately: kept out of the spend totals, by card/category and the daily graph.
   const spendOnly = ps.filter((p) => !isEmiPayment(p));
   const tot = totals(spendOnly, range.start, range.end);
@@ -1315,6 +1422,7 @@ function spendsView() {
 
   return html`
     ${state.logDraft ? logForm() : ''}
+    ${tripBar()}
     <div class="chips" role="group" aria-label="Period">${[['month', 'This month'], ['quarter', 'This quarter'], ['year', 'This year']].map(([k, l]) =>
       k === state.spendPeriod
         ? html`<span class="month-step"><button class="chip step" data-action="spend-month" data-dir="1" ${canBack ? '' : 'disabled'} aria-label="Previous ${k}">‹</button><button class="chip" data-action="spend-period" data-p="${k}" aria-pressed="true">${per.label}</button><button class="chip step" data-action="spend-month" data-dir="-1" ${state.spendOffset ? '' : 'disabled'} aria-label="Next ${k}">›</button></span>`
@@ -2401,7 +2509,7 @@ $app.addEventListener('click', async (ev) => {
   else if (a === 'check-pack') checkPack(id, document.getElementById('pack-text').value);
   else if (a === 'back-to-paste') { state.review = { cardId: state.review.cardId, ok: false, text: state.review.text, errors: [], warnings: [] }; render(); }
   else if (a === 'approve') approvePack(id);
-  else if (a === 'log-new') openLog({ date: today(), cardId: state.spendCard || '', category: 'other', status: 'completed', source: 'manual' });
+  else if (a === 'log-new') openLog({ date: today(), cardId: state.spendCard || '', category: 'other', status: 'completed', source: 'manual', tripId: state.tripView && openTrip() ? openTrip().id : null });
   else if (a === 'log-from-ask') logFromAsk(id);
   else if (a === 'log-edit') { const p = flattenMonths(state.months).find((x) => x.id === id); if (p) openLog({ ...p, merchant: formatShopName(p.merchant) }); }
   else if (a === 'log-cancel') { state.logDraft = null; state.logErrors = {}; state.logDup = null; state.logConfirmDelete = false; render(); }
@@ -2491,6 +2599,13 @@ $app.addEventListener('click', async (ev) => {
     if (state.spendVehicle) document.getElementById('purchases-h')?.scrollIntoView({ block: 'start', behavior: fromOthers ? 'auto' : 'smooth' });
   }
   else if (a === 'wallet-filter') { const f = t.dataset.f; state.walletFilter = state.walletFilter === f ? null : f; render(); }
+  else if (a === 'trip-new') { state.tripDraft = { startDate: today() }; state.tripErrors = {}; render(); document.getElementById('t-name')?.focus(); }
+  else if (a === 'trip-edit') { state.tripDraft = { ...openTrip() }; state.tripErrors = {}; render(); document.getElementById('trip-form')?.scrollIntoView({ block: 'start' }); }
+  else if (a === 'trip-cancel') { state.tripDraft = null; state.tripErrors = {}; render(); }
+  else if (a === 'trip-view') { state.tripView = t.dataset.on === '1'; state.tripConfirmMerge = false; render(); }
+  else if (a === 'trip-merge') { state.tripConfirmMerge = true; render(); }
+  else if (a === 'trip-merge-no') { state.tripConfirmMerge = false; render(); }
+  else if (a === 'trip-merge-yes') mergeTrip();
   else if (a === 'spend-period') { state.spendPeriod = t.dataset.p; state.spendOffset = 0; state.spendDay = null; state.purchaseLimit = 10; render(); }
   else if (a === 'spend-month') { state.spendOffset = Math.max(0, (state.spendOffset || 0) + Number(t.dataset.dir)); state.spendDay = null; state.purchaseLimit = 10; render(); }
   else if (a === 'spend-day') { const d = t.dataset.day; state.spendDay = state.spendDay === d ? null : d; state.purchaseLimit = 10; render(); if (state.spendDay) document.getElementById('purchases-h')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
@@ -2509,6 +2624,7 @@ $app.addEventListener('submit', async (ev) => {
   if (ev.target.id === 'loan-form') { ev.preventDefault(); saveLoan(); return; }
   if (ev.target.id === 'mem-form') { ev.preventDefault(); saveMember(); return; }
   if (ev.target.id === 'plan-form') { ev.preventDefault(); savePlanned(); return; }
+  if (ev.target.id === 'trip-form') { ev.preventDefault(); saveTrip(); return; }
   if (ev.target.id !== 'card-form') return;
   ev.preventDefault();
   if (state.busy) return;
@@ -2585,17 +2701,17 @@ function safeRender() {
   if (state.askResult && state.askText) { const wallet = state.cards.filter((c) => c.status === 'active').map((c) => ({ card: c, pack: activePack(c.id)?.pack || null })); const q = state.askResult.query; state.askResult = state.askResult.needs ? state.askResult : recommend(wallet, q, today()); }
   const f = document.activeElement;
   if (f && f.id === 'p-search') return renderKeepingSearch();
-  if (f && f.closest && (f.closest('#card-form') || f.closest('#log-form') || f.closest('#veh-form') || f.closest('#pol-form') || f.closest('#app-form') || f.closest('#pay-form') || f.closest('#loan-form') || f.closest('#mem-form') || f.closest('#plan-form') || f.id === 'pack-text' || f.id === 'ask-q')) return;
+  if (f && f.closest && (f.closest('#card-form') || f.closest('#log-form') || f.closest('#veh-form') || f.closest('#pol-form') || f.closest('#app-form') || f.closest('#pay-form') || f.closest('#loan-form') || f.closest('#mem-form') || f.closest('#plan-form') || f.closest('#trip-form') || f.id === 'pack-text' || f.id === 'ask-q')) return;
   render();
 }
 
 render();
 
 (async () => {
-  if (!window.claude || !window.claude.use) { state.ready = { cards: true, rulePacks: true, months: true, vehicles: true, policies: true, appliances: true, billPayments: true, loans: true, family: true, planned: true }; state.loadErr = 'Saving is not available in this view.'; return render(); }
+  if (!window.claude || !window.claude.use) { state.ready = { cards: true, rulePacks: true, months: true, vehicles: true, policies: true, appliances: true, billPayments: true, loans: true, family: true, planned: true, trips: true }; state.loadErr = 'Saving is not available in this view.'; return render(); }
   const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
   if (user) { try { const w = await user.can('data.write'); state.canWrite = w !== false; } catch (e) {} }
-  if (!db) { state.ready = { cards: true, rulePacks: true, months: true, vehicles: true, policies: true, appliances: true, billPayments: true, loans: true, family: true, planned: true }; state.loadErr = 'Sign in to claude.ai to see and save your cards.'; return render(); }
+  if (!db) { state.ready = { cards: true, rulePacks: true, months: true, vehicles: true, policies: true, appliances: true, billPayments: true, loans: true, family: true, planned: true, trips: true }; state.loadErr = 'Sign in to claude.ai to see and save your cards.'; return render(); }
   state.db = db;
   render();
   db.collection('cards').onSnapshot((snap) => {
@@ -2609,6 +2725,12 @@ render();
     state.ready.rulePacks = true;
     safeRender();
   }, () => { state.ready.rulePacks = true; });
+  db.collection('trips').onSnapshot((snap) => {
+    state.trips = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+    state.ready.trips = true;
+    if (!openTrip()) state.tripView = false;
+    safeRender();
+  }, () => { state.ready.trips = true; });
   db.collection('planned').onSnapshot((snap) => {
     state.planned = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
     state.ready.planned = true;
