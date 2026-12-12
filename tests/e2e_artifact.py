@@ -267,7 +267,7 @@ def main():
         check('search filters purchases by shop', page.locator('.purchase').count() == 1 and 'Sri Sai Tiffins' in page.inner_text('.purchase'))
         check('search shows matched count and total', '1 purchase · ₹100' in page.inner_text('.filters'))
         page.click('.cat-row:has-text("Electronics")')
-        check('search combines with category', page.locator('.purchase').count() == 0 and 'No purchases at' in page.inner_text('main'))
+        check('search combines with category', page.locator('.purchase').count() == 0 and 'No purchases matching' in page.inner_text('main'))
         page.click('.filters [data-action=spend-cat]')
         page.click('.spend-row:has-text("Everyday")')
         check('search combines with card', page.locator('.purchase').count() == 1)
@@ -668,6 +668,11 @@ def main():
         row = page.inner_text('.purchase:has-text("Beach Shack")')
         notes = page.evaluate("() => Object.values(window.__store.purchaseMonths || {}).flatMap(m => m.purchases).filter(p => /beach shack/i.test(p.merchant)).map(p => p.notes)")
         check('merged trip purchase back in Spends with trip name in notes', 'Beach Shack' in row and notes == ['Goa trip'] and page.inner_text('.total-n') != before)
+        page.click('[data-action=spend-period][data-p=year]'); page.fill('#p-search', 'goa'); page.dispatch_event('#p-search', 'input'); page.wait_for_timeout(50)
+        check('search finds purchases by notes (trip name)', page.locator('.purchase').count() == 1 and 'Goa trip' in page.inner_text('.purchase'))
+        page.fill('#p-search', 'Goa'); page.dispatch_event('#p-search', 'input'); page.wait_for_timeout(50)
+        check('merged trip name suggested in search', 'Goa trip' in page.inner_text('main'))
+        page.fill('#p-search', ''); page.dispatch_event('#p-search', 'input'); page.click('[data-action=spend-period][data-p=month]')
         check('trip saved as merged', any(d.get('status') == 'merged' for d in page.evaluate("Object.values(window.__store.trips || {})")))
 
         # Archive

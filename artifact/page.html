@@ -1249,7 +1249,9 @@ function dailyView(daily, range, t) {
 
 /** Shop / outlet search: case-insensitive, ignores spaces and punctuation, matches any part of the name. */
 const squash = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-function shopMatches(p, q) { const n = squash(q); return !n || squash(p.merchant).includes(n); }
+/** Search matches the shop/outlet or the notes (merged trips carry the trip name in notes). */
+function shopMatches(p, q) { const n = squash(q); return !n || squash(p.merchant).includes(n) || squash(p.notes).includes(n); }
+const notesHit = (p, q) => { const n = squash(q); return !!n && !squash(p.merchant).includes(n) && squash(p.notes).includes(n); };
 
 /** EMI and loan repayments: the EMI category, or a purchase linked to a loan. */
 const isEmiPayment = (p) => p.category === 'emi' || !!p.loanId;
@@ -1448,7 +1450,7 @@ function spendsView() {
       <button class="cat-row ${state.spendCategory === k ? 'selected' : ''}" data-action="spend-cat" data-cat="${k}" aria-pressed="${state.spendCategory === k}"><span>${CAT_LABEL[k] || k}</span><div class="bar thin"><span style="width:${Math.round((v * 100) / maxCat)}%"></span></div><span class="num">${formatPaise(v)}</span></button>`)}</section>` : ''}
     ${progress.length ? html`<h2>Card milestones</h2><section class="list">${progress}</section>` : ''}
     <h2 id="purchases-h">Purchases</h2>
-    ${ps.length ? html`<div class="p-search"><input id="p-search" type="search" placeholder="Search by shop or outlet" aria-label="Search purchases by shop or outlet" value="${state.spendQuery}" data-suggest="${suggestSource('search', [...new Set(ps.filter((p) => p.date >= range.start && p.date <= range.end).map((p) => formatShopName(p.merchant)))].sort())}" autocomplete="off" enterkeyhint="search"></div>` : ''}
+    ${ps.length ? html`<div class="p-search"><input id="p-search" type="search" placeholder="Search shop, outlet or notes" aria-label="Search purchases by shop, outlet or notes" value="${state.spendQuery}" data-suggest="${suggestSource('search', [...new Set([...ps.filter((p) => p.date >= range.start && p.date <= range.end).map((p) => formatShopName(p.merchant)), ...state.trips.filter((x) => x.status === 'merged').map((x) => x.name)])].sort())}" autocomplete="off" enterkeyhint="search"></div>` : ''}
     ${state.spendCard || state.spendCategory || state.spendDay || state.spendVehicle || state.spendAppliance || state.spendLoan || state.spendEmi || state.spendQuery.trim() ? html`<div class="chips filters">
       ${state.spendEmi ? html`<button class="chip" aria-pressed="true" data-action="spend-emi">EMI payments ✕</button>` : ''}
       ${state.spendLoan ? html`<button class="chip" aria-pressed="true" data-action="spend-loan" data-id="${state.spendLoan}">${loanById(state.spendLoan)?.name || 'Loan'} ✕</button>` : ''}
@@ -1459,11 +1461,11 @@ function spendsView() {
       ${state.spendCategory ? html`<button class="chip" aria-pressed="true" data-action="spend-cat" data-cat="${state.spendCategory}">${CAT_LABEL[state.spendCategory] || state.spendCategory} ✕</button>` : ''}
       <span class="meta">${list.length} purchase${list.length === 1 ? '' : 's'} · ${formatPaise(list.reduce((a, p) => a + netSpend(p), 0))} · tap one to change it</span></div>` : ''}
     ${!state.ready.months ? html`<div class="empty"><p>Loading purchases…</p></div>`
-      : !list.length ? html`<div class="empty"><p>${state.spendQuery.trim() ? `No purchases at “${state.spendQuery.trim()}” with these filters.` : ps.length ? 'No purchases in this period.' : 'No purchases logged yet. In Ask, tap “I paid with this card” after paying, or use Add purchase.'}</p></div>`
+      : !list.length ? html`<div class="empty"><p>${state.spendQuery.trim() ? `No purchases matching “${state.spendQuery.trim()}” in this period with these filters.` : ps.length ? 'No purchases in this period.' : 'No purchases logged yet. In Ask, tap “I paid with this card” after paying, or use Add purchase.'}</p></div>`
       : html`<section class="list">${list.slice(0, state.purchaseLimit).map((p, i, shown) => { const c = cardById(p.cardId); const st = STATUS_PILL[p.status]; return html`
         ${i === 0 || shown[i - 1].date !== p.date ? html`<div class="day-h"><span>${fmtDay(p.date, t)}</span><span class="num">${formatPaise(dayTotals[p.date] || 0)}</span></div>` : ''}
         <button class="row purchase" data-action="log-edit" data-id="${p.id}">
-          <div><div class="ins">${formatShopName(p.merchant)}</div><div class="meta">${CAT_LABEL[p.category] || p.category} · ${c ? cardLabel(c) : 'Unknown card'}${p.vehicleId && vehicleById(p.vehicleId) ? ' · ' + vehicleById(p.vehicleId).name : ''}${p.applianceId && applianceById(p.applianceId) ? ' · ' + applianceById(p.applianceId).name : ''}${p.loanId && loanById(p.loanId) ? ' · ' + loanById(p.loanId).name : ''}${p.subscription?.every ? ' · ↻ ' + subscriptionLabel(p.subscription) : ''}</div></div>
+          <div><div class="ins">${formatShopName(p.merchant)}</div><div class="meta">${CAT_LABEL[p.category] || p.category} · ${c ? cardLabel(c) : 'Unknown card'}${p.vehicleId && vehicleById(p.vehicleId) ? ' · ' + vehicleById(p.vehicleId).name : ''}${p.applianceId && applianceById(p.applianceId) ? ' · ' + applianceById(p.applianceId).name : ''}${p.loanId && loanById(p.loanId) ? ' · ' + loanById(p.loanId).name : ''}${p.subscription?.every ? ' · ↻ ' + subscriptionLabel(p.subscription) : ''}${notesHit(p, state.spendQuery) ? ' · ' + p.notes : ''}</div></div>
           <div class="right"><span class="num ${p.status === 'cancelled' ? 'strike' : ''}">${formatPaise(p.amountPaise)}</span>
             ${st ? html`<span class="pill ${st[0]}">${p.status === 'refunded' ? `Refunded ${formatPaise(p.refundPaise)}` : st[1]}</span>` : ''}</div>
         </button>`; })}</section>
